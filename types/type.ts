@@ -1,5 +1,7 @@
-import { BaseUserMeta, User } from "@liveblocks/client";
-import { Gradient, Pattern } from "fabric/fabric-impl";
+import type { BaseUserMeta, User } from "@liveblocks/client";
+import type { Canvas, CanvasEvents, FabricObject, Point } from "fabric";
+
+import type { Presence } from "@/liveblocks.config";
 
 export enum CursorMode {
   Hidden,
@@ -38,16 +40,6 @@ export type ReactionEvent = {
   value: string;
 };
 
-export type ShapeData = {
-  type: string;
-  width: number;
-  height: number;
-  fill: string | Pattern | Gradient;
-  left: number;
-  top: number;
-  objectId: string | undefined;
-};
-
 export type Attributes = {
   width: string;
   height: string;
@@ -64,39 +56,39 @@ export type ActiveElement = {
   icon: string;
 } | null;
 
-export interface CustomFabricObject<T extends fabric.Object>
-  extends fabric.Object {
-  objectId?: string;
+declare module "fabric" {
+  interface FabricObject {
+    objectId?: string;
+  }
 }
 
 export type ModifyShape = {
-  canvas: fabric.Canvas;
+  canvas: Canvas;
   property: string;
   value: any;
-  activeObjectRef: React.MutableRefObject<fabric.Object | null>;
-  syncShapeInStorage: (shape: fabric.Object) => void;
+  activeObjectRef: React.MutableRefObject<FabricObject | null>;
+  syncShapeInStorage: (shape: FabricObject) => void;
 };
 
 export type ElementDirection = {
-  canvas: fabric.Canvas;
+  canvas: Canvas;
   direction: string;
-  syncShapeInStorage: (shape: fabric.Object) => void;
+  syncShapeInStorage: (shape: FabricObject) => void;
 };
 
 export type ImageUpload = {
   file: File;
-  canvas: React.MutableRefObject<fabric.Canvas>;
-  shapeRef: React.MutableRefObject<fabric.Object | null>;
-  syncShapeInStorage: (shape: fabric.Object) => void;
+  canvas: React.MutableRefObject<Canvas | null>;
+  syncShapeInStorage: (shape: FabricObject) => void;
 };
 
 export type RightSidebarProps = {
   elementAttributes: Attributes;
   setElementAttributes: React.Dispatch<React.SetStateAction<Attributes>>;
-  fabricRef: React.RefObject<fabric.Canvas | null>;
-  activeObjectRef: React.RefObject<fabric.Object | null>;
+  fabricRef: React.RefObject<Canvas | null>;
+  activeObjectRef: React.RefObject<FabricObject | null>;
   isEditingRef: React.MutableRefObject<boolean>;
-  syncShapeInStorage: (obj: any) => void;
+  syncShapeInStorage: (obj: FabricObject) => void;
 };
 
 export type NavbarProps = {
@@ -106,87 +98,77 @@ export type NavbarProps = {
   handleActiveElement: (element: ActiveElement) => void;
 };
 
-export type ShapesMenuProps = {
-  item: {
-    name: string;
-    icon: string;
-    value: Array<ActiveElement>;
-  };
-  activeElement: any;
-  handleActiveElement: any;
-  handleImageUpload: any;
-  imageInputRef: any;
+export type ShapesMenuProps = NavbarProps & {
+  icon: string;
+  items: NonNullable<ActiveElement>[];
 };
-
-export type Presence = any;
 
 export type LiveCursorProps = {
   others: readonly User<Presence, BaseUserMeta>[];
 };
 
+export type ShapeDrawing = {
+  shape: FabricObject;
+  start: Point;
+  hasPreview: boolean;
+};
+
 export type CanvasMouseDown = {
-  options: fabric.IEvent;
-  canvas: fabric.Canvas;
-  selectedShapeRef: any;
-  isDrawing: React.MutableRefObject<boolean>;
-  shapeRef: React.MutableRefObject<fabric.Object | null>;
+  options: CanvasEvents["mouse:down"];
+  canvas: Canvas;
+  selectedShapeRef: React.RefObject<string>;
+  drawingRef: React.RefObject<ShapeDrawing | null>;
 };
 
 export type CanvasMouseMove = {
-  options: fabric.IEvent;
-  canvas: fabric.Canvas;
-  isDrawing: React.MutableRefObject<boolean>;
-  selectedShapeRef: any;
-  shapeRef: any;
-  syncShapeInStorage: (shape: fabric.Object) => void;
+  options: CanvasEvents["mouse:move"];
+  canvas: Canvas;
+  drawingRef: React.RefObject<ShapeDrawing | null>;
+  syncShapeInStorage: (shape: FabricObject) => void;
 };
 
 export type CanvasMouseUp = {
-  canvas: fabric.Canvas;
-  isDrawing: React.MutableRefObject<boolean>;
-  shapeRef: any;
-  activeObjectRef: React.MutableRefObject<fabric.Object | null>;
-  selectedShapeRef: any;
-  syncShapeInStorage: (shape: fabric.Object) => void;
-  setActiveElement: any;
+  options: CanvasEvents["mouse:up"];
+  canvas: Canvas;
+  drawingRef: React.RefObject<ShapeDrawing | null>;
+  activeObjectRef: React.RefObject<FabricObject | null>;
+  selectedShapeRef: React.RefObject<string>;
+  syncShapeInStorage: (shape: FabricObject) => void;
+  setActiveElement: React.Dispatch<React.SetStateAction<ActiveElement>>;
 };
 
 export type CanvasObjectModified = {
-  options: fabric.IEvent;
-  syncShapeInStorage: (shape: fabric.Object) => void;
+  options: CanvasEvents["object:modified"];
+  syncShapeInStorage: (shape: FabricObject) => void;
 };
 
 export type CanvasPathCreated = {
-  options: (fabric.IEvent & { path: CustomFabricObject<fabric.Path> }) | any;
-  syncShapeInStorage: (shape: fabric.Object) => void;
+  options: CanvasEvents["path:created"];
+  syncShapeInStorage: (shape: FabricObject) => void;
 };
 
 export type CanvasSelectionCreated = {
-  options: fabric.IEvent;
+  options: CanvasEvents["selection:created"];
   isEditingRef: React.MutableRefObject<boolean>;
   setElementAttributes: React.Dispatch<React.SetStateAction<Attributes>>;
 };
 
 export type CanvasObjectScaling = {
-  options: fabric.IEvent;
+  options: CanvasEvents["object:scaling"];
   setElementAttributes: React.Dispatch<React.SetStateAction<Attributes>>;
 };
 
 export type RenderCanvas = {
-  fabricRef: React.MutableRefObject<fabric.Canvas | null>;
-  canvasObjects: any;
-  activeObjectRef: any;
+  fabricRef: React.MutableRefObject<Canvas | null>;
+  canvasObjects: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  activeObjectRef: React.RefObject<FabricObject | null>;
+  drawingRef: React.RefObject<ShapeDrawing | null>;
+  signal: AbortSignal;
 };
 
 export type CursorChatProps = {
   cursor: { x: number; y: number };
   cursorState: CursorState;
   setCursorState: (cursorState: CursorState) => void;
-  updateMyPresence: (
-    presence: Partial<{
-      cursor: { x: number; y: number };
-      cursorColor: string;
-      message: string;
-    }>
-  ) => void;
+  updateMyPresence: (presence: Partial<Presence>) => void;
 };

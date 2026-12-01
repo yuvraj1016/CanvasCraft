@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ThreadData } from "@liveblocks/client";
 
-import { ThreadMetadata, useEditThreadMetadata, useThreads, useUser } from "@/liveblocks.config";
+import { ThreadMetadata, useEditThreadMetadata, useErrorListener, useStorage, useThreads } from "@/liveblocks.config";
 import { useMaxZIndex } from "@/lib/useMaxZIndex";
 
 import { PinnedThread } from "./PinnedThread";
@@ -21,14 +21,42 @@ export const CommentsOverlay = () => {
    * useThreads: https://liveblocks.io/docs/api-reference/liveblocks-react#useThreads
    */
   const { threads } = useThreads();
+  const removedCommentIds = useStorage((root) => root.removedCommentIds);
+  const [deleteFailed, setDeleteFailed] = useState(false);
+
+  useErrorListener((error) => {
+    if (error.context.type === "DELETE_COMMENT_ERROR") setDeleteFailed(true);
+  });
 
   // get the max z-index of a thread
   const maxZIndex = useMaxZIndex();
 
   return (
     <div>
+      {deleteFailed && (
+        <div
+          role="alert"
+          className="absolute bottom-4 right-4 z-50 flex items-center gap-3 rounded-md bg-primary-black px-4 py-3 text-sm text-white shadow"
+        >
+          <span>Couldn’t delete the comment. Try again.</span>
+          <button
+            type="button"
+            className="underline"
+            onClick={() => setDeleteFailed(false)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {threads
         .filter((thread) => !thread.metadata.resolved)
+        .map((thread) => ({
+          ...thread,
+          comments: thread.comments.filter(
+            (comment) => comment.body && !removedCommentIds[comment.id]
+          ),
+        }))
+        .filter((thread) => thread.comments.length > 0)
         .map((thread) => (
           <OverlayThread key={thread.id} thread={thread} maxZIndex={maxZIndex} />
         ))}
@@ -44,13 +72,6 @@ const OverlayThread = ({ thread, maxZIndex }: OverlayThreadProps) => {
    * useEditThreadMetadata: https://liveblocks.io/docs/api-reference/liveblocks-react#useEditThreadMetadata
    */
   const editThreadMetadata = useEditThreadMetadata();
-
-  /**
-   * We're using the useUser hook to get the user of the thread.
-   *
-   * useUser: https://liveblocks.io/docs/api-reference/liveblocks-react#useUser
-   */
-  const { isLoading } = useUser(thread.comments[0].userId);
 
   // We're using a ref to get the thread element to position it
   const threadRef = useRef<HTMLDivElement>(null);
@@ -69,10 +90,6 @@ const OverlayThread = ({ thread, maxZIndex }: OverlayThreadProps) => {
       },
     });
   }, [thread, editThreadMetadata, maxZIndex]);
-
-  if (isLoading) {
-    return null;
-  }
 
   return (
     <div

@@ -1,11 +1,12 @@
 "use client";
 
-import { fabric } from "fabric";
+import type { JsonObject } from "@liveblocks/client";
+import { IText, type Canvas, type FabricObject } from "fabric";
 import { useEffect, useRef, useState } from "react";
 
 import { useMutation, useRedo, useStorage, useUndo } from "@/liveblocks.config";
 import {
-  handleCanvaseMouseMove,
+  handleCanvasMouseMove,
   handleCanvasMouseDown,
   handleCanvasMouseUp,
   handleCanvasObjectModified,
@@ -22,7 +23,7 @@ import { handleDelete, handleKeyDown } from "@/lib/key-events";
 import { LeftSidebar, Live, Navbar, RightSidebar } from "@/components/index";
 import { handleImageUpload } from "@/lib/shapes";
 import { defaultNavElement } from "@/constants";
-import { ActiveElement, Attributes } from "@/types/type";
+import type { ActiveElement, Attributes, ShapeDrawing } from "@/types/type";
 
 const Home = () => {
   /**
@@ -55,21 +56,9 @@ const Home = () => {
    * it outside the canvas event listeners.
    */
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const fabricRef = useRef<fabric.Canvas | null>(null);
+  const fabricRef = useRef<Canvas | null>(null);
 
-  /**
-   * isDrawing is a boolean that tells us if the user is drawing on the canvas.
-   * We use this to determine if the user is drawing or not
-   * i.e., if the freeform drawing mode is on or not.
-   */
-  const isDrawing = useRef(false);
-
-  /**
-   * shapeRef is a reference to the shape that the user is currently drawing.
-   * We use this to update the shape's properties when the user is
-   * drawing/creating shape
-   */
-  const shapeRef = useRef<fabric.Object | null>(null);
+  const drawingRef = useRef<ShapeDrawing | null>(null);
 
   /**
    * selectedShapeRef is a reference to the shape that the user has selected.
@@ -80,7 +69,7 @@ const Home = () => {
    * event listeners. We don't want to lose the values of these variables when
    * the component re-renders. Refs help us with that.
    */
-  const selectedShapeRef = useRef<string | null>(null);
+  const selectedShapeRef = useRef(defaultNavElement.value);
 
   /**
    * activeObjectRef is a reference to the active/selected object in the canvas
@@ -95,7 +84,7 @@ const Home = () => {
    * of the selected shape so that we can keep it selected when the
    * canvas re-renders.
    */
-  const activeObjectRef = useRef<fabric.Object | null>(null);
+  const activeObjectRef = useRef<FabricObject | null>(null);
   const isEditingRef = useRef(false);
 
   /**
@@ -112,11 +101,7 @@ const Home = () => {
    * activeElement is an object that contains the name, value and icon of the
    * active element in the navbar.
    */
-  const [activeElement, setActiveElement] = useState<ActiveElement>({
-    name: "",
-    value: "",
-    icon: "",
-  });
+  const [activeElement, setActiveElement] = useState<ActiveElement>(defaultNavElement);
 
   /**
    * elementAttributes is an object that contains the attributes of the selected
@@ -193,17 +178,17 @@ const Home = () => {
    * whenever user performs any action on the canvas such as drawing, moving
    * editing, deleting etc.
    */
-  const syncShapeInStorage = useMutation(({ storage }, object) => {
-    // if the passed object is null, return
-    if (!object) return;
+  const syncShapeInStorage = useMutation(({ storage }, object: FabricObject) => {
     const { objectId } = object;
+    if (!objectId) return;
 
     /**
      * Turn Fabric object (kclass) into JSON format so that we can store it in the
      * key-value store.
      */
-    const shapeData = object.toJSON();
-    shapeData.objectId = objectId;
+    const shapeData: JsonObject = object.toObject(["objectId"]);
+    // Retain the type names used by existing rooms and older editor clients.
+    shapeData.type = object instanceof IText ? "i-text" : object.type;
 
     const canvasObjects = storage.get("canvasObjects");
     /**
@@ -214,58 +199,34 @@ const Home = () => {
     canvasObjects.set(objectId, shapeData);
   }, []);
 
-  /**
-   * Set the active element in the navbar and perform the action based
-   * on the selected element.
-   *
-   * @param elem
-   */
-  const handleActiveElement = (elem: ActiveElement) => {
-    setActiveElement(elem);
+  const handleActiveElement = (element: ActiveElement) => {
+    const canvas = fabricRef.current;
+    const value = element?.value;
+    const isAction =
+      value === "reset" || value === "delete" || value === "image" || value === "comments";
+    const nextTool = isAction || !element ? defaultNavElement : element;
 
-    switch (elem?.value) {
-      // delete all the shapes from the canvas
+    drawingRef.current = null;
+    selectedShapeRef.current = nextTool.value;
+    setActiveElement(nextTool);
+
+    if (canvas) {
+      canvas.isDrawingMode = nextTool.value === "freeform";
+      canvas.selection = nextTool.value === defaultNavElement.value;
+    }
+
+    switch (value) {
       case "reset":
-        // clear the storage
         deleteAllShapes();
-        // clear the canvas
-        fabricRef.current?.clear();
-        // set "select" as the active element
-        setActiveElement(defaultNavElement);
+        canvas?.clear();
         break;
 
-      // delete the selected shape from the canvas
       case "delete":
-        // delete it from the canvas
-        handleDelete(fabricRef.current as any, deleteShapeFromStorage);
-        // set "select" as the active element
-        setActiveElement(defaultNavElement);
+        if (canvas) handleDelete(canvas, deleteShapeFromStorage);
         break;
 
-      // upload an image to the canvas
       case "image":
-        // trigger the click event on the input element which opens the file dialog
         imageInputRef.current?.click();
-        /**
-         * set drawing mode to false
-         * If the user is drawing on the canvas, we want to stop the
-         * drawing mode when clicked on the image item from the dropdown.
-         */
-        isDrawing.current = false;
-
-        if (fabricRef.current) {
-          // disable the drawing mode of canvas
-          fabricRef.current.isDrawingMode = false;
-        }
-        break;
-
-      // for comments, do nothing
-      case "comments":
-        break;
-
-      default:
-        // set the selected shape to the selected element
-        selectedShapeRef.current = elem?.value as string;
         break;
     }
   };
@@ -282,15 +243,14 @@ const Home = () => {
      * user clicks on the canvas
      *
      * Event inspector: http://fabricjs.com/events
-     * Event list: http://fabricjs.com/docs/fabric.Canvas.html#fire
+     * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas.on("mouse:down", (options) => {
       handleCanvasMouseDown({
         options,
         canvas,
         selectedShapeRef,
-        isDrawing,
-        shapeRef,
+        drawingRef,
       });
     });
 
@@ -299,15 +259,13 @@ const Home = () => {
      * user moves the mouse on the canvas
      *
      * Event inspector: http://fabricjs.com/events
-     * Event list: http://fabricjs.com/docs/fabric.Canvas.html#fire
+     * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas.on("mouse:move", (options) => {
-      handleCanvaseMouseMove({
+      handleCanvasMouseMove({
         options,
         canvas,
-        isDrawing,
-        selectedShapeRef,
-        shapeRef,
+        drawingRef,
         syncShapeInStorage,
       });
     });
@@ -317,13 +275,13 @@ const Home = () => {
      * user releases the mouse on the canvas
      *
      * Event inspector: http://fabricjs.com/events
-     * Event list: http://fabricjs.com/docs/fabric.Canvas.html#fire
+     * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
-    canvas.on("mouse:up", () => {
+    canvas.on("mouse:up", (options) => {
       handleCanvasMouseUp({
+        options,
         canvas,
-        isDrawing,
-        shapeRef,
+        drawingRef,
         activeObjectRef,
         selectedShapeRef,
         syncShapeInStorage,
@@ -337,7 +295,7 @@ const Home = () => {
      * mode
      *
      * Event inspector: http://fabricjs.com/events
-     * Event list: http://fabricjs.com/docs/fabric.Canvas.html#fire
+     * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas.on("path:created", (options) => {
       handlePathCreated({
@@ -353,7 +311,7 @@ const Home = () => {
      * the object or moves the object on the canvas.
      *
      * Event inspector: http://fabricjs.com/events
-     * Event list: http://fabricjs.com/docs/fabric.Canvas.html#fire
+     * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas.on("object:modified", (options) => {
       handleCanvasObjectModified({
@@ -367,7 +325,7 @@ const Home = () => {
      * when the user moves an object on the canvas.
      *
      * Event inspector: http://fabricjs.com/events
-     * Event list: http://fabricjs.com/docs/fabric.Canvas.html#fire
+     * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas?.on("object:moving", (options) => {
       handleCanvasObjectMoving({
@@ -380,7 +338,7 @@ const Home = () => {
      * when the user selects an object on the canvas.
      *
      * Event inspector: http://fabricjs.com/events
-     * Event list: http://fabricjs.com/docs/fabric.Canvas.html#fire
+     * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas.on("selection:created", (options) => {
       handleCanvasSelectionCreated({
@@ -395,7 +353,7 @@ const Home = () => {
      * user scales an object on the canvas.
      *
      * Event inspector: http://fabricjs.com/events
-     * Event list: http://fabricjs.com/docs/fabric.Canvas.html#fire
+     * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas.on("object:scaling", (options) => {
       handleCanvasObjectScaling({
@@ -409,7 +367,7 @@ const Home = () => {
      * the user scrolls the mouse wheel on the canvas.
      *
      * Event inspector: http://fabricjs.com/events
-     * Event list: http://fabricjs.com/docs/fabric.Canvas.html#fire
+     * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas.on("mouse:wheel", (options) => {
       handleCanvasZoom({
@@ -418,74 +376,40 @@ const Home = () => {
       });
     });
 
-    /**
-     * listen to the resize event on the window which is fired when the
-     * user resizes the window.
-     *
-     * We're using this to resize the canvas when the user resizes the
-     * window.
-     */
-    window.addEventListener("resize", () => {
-      handleResize({
-        canvas: fabricRef.current,
-      });
-    });
-
-    /**
-     * listen to the key down event on the window which is fired when the
-     * user presses a key on the keyboard.
-     *
-     * We're using this to perform some actions like delete, copy, paste, etc when the user presses the respective keys on the keyboard.
-     */
-    window.addEventListener("keydown", (e) =>
+    const onResize = () => handleResize({ canvas });
+    const onKeyDown = (e: KeyboardEvent) =>
       handleKeyDown({
         e,
-        canvas: fabricRef.current,
+        canvas,
         undo,
         redo,
         syncShapeInStorage,
         deleteShapeFromStorage,
-      })
-    );
-
-    // dispose the canvas and remove the event listeners when the component unmounts
-    return () => {
-      /**
-       * dispose is a method provided by Fabric that allows you to dispose
-       * the canvas. It clears the canvas and removes all the event
-       * listeners
-       *
-       * dispose: http://fabricjs.com/docs/fabric.Canvas.html#dispose
-       */
-      canvas.dispose();
-
-      // remove the event listeners
-      window.removeEventListener("resize", () => {
-        handleResize({
-          canvas: null,
-        });
       });
 
-      window.removeEventListener("keydown", (e) =>
-        handleKeyDown({
-          e,
-          canvas: fabricRef.current,
-          undo,
-          redo,
-          syncShapeInStorage,
-          deleteShapeFromStorage,
-        })
-      );
+    window.addEventListener("resize", onResize);
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("keydown", onKeyDown);
+      drawingRef.current = null;
+      fabricRef.current = null;
+      void canvas.dispose();
     };
-  }, [canvasRef]); // run this effect only once when the component mounts and the canvasRef changes
+  }, [deleteShapeFromStorage, redo, syncShapeInStorage, undo]);
 
   // render the canvas when the canvasObjects from live storage changes
   useEffect(() => {
-    renderCanvas({
+    const controller = new AbortController();
+    void renderCanvas({
       fabricRef,
       canvasObjects,
       activeObjectRef,
+      drawingRef,
+      signal: controller.signal,
     });
+    return () => controller.abort();
   }, [canvasObjects]);
 
   return (
@@ -493,22 +417,19 @@ const Home = () => {
       <Navbar
         imageInputRef={imageInputRef}
         activeElement={activeElement}
-        handleImageUpload={(e: any) => {
-          // prevent the default behavior of the input element
-          e.stopPropagation();
+        handleImageUpload={(event) => {
+          const input = event.currentTarget;
+          const file = input.files?.[0];
+          if (!file) return;
 
-          handleImageUpload({
-            file: e.target.files[0],
-            canvas: fabricRef as any,
-            shapeRef,
-            syncShapeInStorage,
-          });
+          handleImageUpload({ file, canvas: fabricRef, syncShapeInStorage });
+          input.value = "";
         }}
         handleActiveElement={handleActiveElement}
       />
 
       <section className='flex h-full flex-row'>
-        <LeftSidebar allShapes={Array.from(canvasObjects)} />
+        <LeftSidebar allShapes={Object.entries(canvasObjects)} />
 
         <Live canvasRef={canvasRef} undo={undo} redo={redo} />
 

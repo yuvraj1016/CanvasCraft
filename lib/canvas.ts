@@ -1,7 +1,7 @@
-import { fabric } from "fabric";
+import { ActiveSelection, Canvas, Circle, FabricObject, IText, Line, PencilBrush, classRegistry, util, type CanvasEvents, type Point } from "fabric";
 import { v4 as uuid4 } from "uuid";
 
-import {
+import type {
   CanvasMouseDown,
   CanvasMouseMove,
   CanvasMouseUp,
@@ -10,6 +10,7 @@ import {
   CanvasPathCreated,
   CanvasSelectionCreated,
   RenderCanvas,
+  ShapeDrawing,
 } from "@/types/type";
 import { defaultNavElement } from "@/constants";
 import { createSpecificShape } from "./shapes";
@@ -19,17 +20,21 @@ export const initializeFabric = ({
   fabricRef,
   canvasRef,
 }: {
-  fabricRef: React.MutableRefObject<fabric.Canvas | null>;
+  fabricRef: React.MutableRefObject<Canvas | null>;
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
 }) => {
   // get canvas element
   const canvasElement = document.getElementById("canvas");
 
   // create fabric canvas
-  const canvas = new fabric.Canvas(canvasRef.current, {
+  const canvas = new Canvas(canvasRef.current ?? undefined, {
     width: canvasElement?.clientWidth,
     height: canvasElement?.clientHeight,
+    preserveObjectStacking: false,
   });
+  const pencil = new PencilBrush(canvas);
+  pencil.width = 5;
+  canvas.freeDrawingBrush = pencil;
 
   // set canvas reference to fabricRef so we can use it later anywhere outside canvas listener
   fabricRef.current = canvas;
@@ -37,166 +42,96 @@ export const initializeFabric = ({
   return canvas;
 };
 
-// instantiate creation of custom fabric object/shape and add it to canvas
 export const handleCanvasMouseDown = ({
   options,
   canvas,
   selectedShapeRef,
-  isDrawing,
-  shapeRef,
+  drawingRef,
 }: CanvasMouseDown) => {
-  // get pointer coordinates
-  const pointer = canvas.getPointer(options.e);
+  const tool = selectedShapeRef.current;
+  const { e, scenePoint, target } = options;
 
-  /**
-   * get target object i.e., the object that is clicked
-   * findtarget() returns the object that is clicked
-   *
-   * findTarget: http://fabricjs.com/docs/fabric.Canvas.html#findTarget
-   */
-  const target = canvas.findTarget(options.e, false);
+  if (tool === defaultNavElement.value || canvas.isDrawingMode || drawingRef.current) return;
+  if ("button" in e && e.button !== 0) return;
 
-  // set canvas drawing mode to false
-  canvas.isDrawingMode = false;
-
-  // if selected shape is freeform, set drawing mode to true and return
-  if (selectedShapeRef.current === "freeform") {
-    isDrawing.current = true;
-    canvas.isDrawingMode = true;
-    canvas.freeDrawingBrush.width = 5;
+  if (target && (target.type === tool || target instanceof ActiveSelection)) {
+    canvas.setActiveObject(target);
+    target.setCoords();
     return;
   }
 
-  canvas.isDrawingMode = false;
-
-  // if target is the selected shape or active selection, set isDrawing to false
-  if (
-    target &&
-    (target.type === selectedShapeRef.current ||
-      target.type === "activeSelection")
-  ) {
-    isDrawing.current = false;
-
-    // set active object to target
-    canvas.setActiveObject(target);
-
-    /**
-     * setCoords() is used to update the controls of the object
-     * setCoords: http://fabricjs.com/docs/fabric.Object.html#setCoords
-     */
-    target.setCoords();
-  } else {
-    isDrawing.current = true;
-
-    // create custom fabric object/shape and set it to shapeRef
-    shapeRef.current = createSpecificShape(
-      selectedShapeRef.current,
-      pointer as any
-    );
-
-    // if shapeRef is not null, add it to canvas
-    if (shapeRef.current) {
-      // add: http://fabricjs.com/docs/fabric.Canvas.html#add
-      canvas.add(shapeRef.current);
-    }
+  const shape = createSpecificShape(tool, scenePoint);
+  if (shape) {
+    drawingRef.current = { shape, start: scenePoint, hasPreview: false };
   }
 };
 
-// handle mouse move event on canvas to draw shapes with different dimensions
-export const handleCanvaseMouseMove = ({
+const resizeDrawing = ({ shape, start, hasPreview }: ShapeDrawing, point: Point) => {
+  const dx = point.x - start.x;
+  const dy = point.y - start.y;
+  if (shape instanceof IText || (!hasPreview && dx === 0 && dy === 0)) return false;
+
+  if (shape instanceof Line) {
+    shape.set({ x2: point.x, y2: point.y });
+  } else if (shape instanceof Circle) {
+    const diameter = Math.max(Math.abs(dx), Math.abs(dy), 1);
+    shape.set({
+      radius: diameter / 2,
+      left: dx < 0 ? start.x - diameter : start.x,
+      top: dy < 0 ? start.y - diameter : start.y,
+    });
+  } else {
+    shape.set({
+      left: Math.min(start.x, point.x),
+      top: Math.min(start.y, point.y),
+      width: Math.max(Math.abs(dx), 1),
+      height: Math.max(Math.abs(dy), 1),
+    });
+  }
+
+  shape.setCoords();
+  return true;
+};
+
+export const handleCanvasMouseMove = ({
   options,
   canvas,
-  isDrawing,
-  selectedShapeRef,
-  shapeRef,
+  drawingRef,
   syncShapeInStorage,
 }: CanvasMouseMove) => {
-  // if selected shape is freeform, return
-  if (!isDrawing.current) return;
-  if (selectedShapeRef.current === "freeform") return;
+  const drawing = drawingRef.current;
+  if (!drawing || !resizeDrawing(drawing, options.scenePoint)) return;
 
-  canvas.isDrawingMode = false;
-
-  // get pointer coordinates
-  const pointer = canvas.getPointer(options.e);
-
-  // depending on the selected shape, set the dimensions of the shape stored in shapeRef in previous step of handelCanvasMouseDown
-  // calculate shape dimensions based on pointer coordinates
-  switch (selectedShapeRef?.current) {
-    case "rectangle":
-      shapeRef.current?.set({
-        width: pointer.x - (shapeRef.current?.left || 0),
-        height: pointer.y - (shapeRef.current?.top || 0),
-      });
-      break;
-
-    case "circle":
-      shapeRef.current.set({
-        radius: Math.abs(pointer.x - (shapeRef.current?.left || 0)) / 2,
-      });
-      break;
-
-    case "triangle":
-      shapeRef.current?.set({
-        width: pointer.x - (shapeRef.current?.left || 0),
-        height: pointer.y - (shapeRef.current?.top || 0),
-      });
-      break;
-
-    case "line":
-      shapeRef.current?.set({
-        x2: pointer.x,
-        y2: pointer.y,
-      });
-      break;
-
-    case "image":
-      shapeRef.current?.set({
-        width: pointer.x - (shapeRef.current?.left || 0),
-        height: pointer.y - (shapeRef.current?.top || 0),
-      });
-
-    default:
-      break;
+  if (!drawing.hasPreview) {
+    drawing.hasPreview = true;
+    canvas.add(drawing.shape);
   }
-
-  // render objects on canvas
-  // renderAll: http://fabricjs.com/docs/fabric.Canvas.html#renderAll
-  canvas.renderAll();
-
-  // sync shape in storage
-  if (shapeRef.current?.objectId) {
-    syncShapeInStorage(shapeRef.current);
-  }
+  canvas.requestRenderAll();
+  syncShapeInStorage(drawing.shape);
 };
 
-// handle mouse up event on canvas to stop drawing shapes
 export const handleCanvasMouseUp = ({
+  options,
   canvas,
-  isDrawing,
-  shapeRef,
+  drawingRef,
   activeObjectRef,
   selectedShapeRef,
   syncShapeInStorage,
   setActiveElement,
 }: CanvasMouseUp) => {
-  isDrawing.current = false;
-  if (selectedShapeRef.current === "freeform") return;
+  const drawing = drawingRef.current;
+  if (!drawing || ("button" in options.e && options.e.button !== 0)) return;
 
-  // sync shape in storage as drawing is stopped
-  syncShapeInStorage(shapeRef.current);
+  resizeDrawing(drawing, options.scenePoint);
+  if (!drawing.hasPreview) canvas.add(drawing.shape);
+  canvas.requestRenderAll();
 
-  // set everything to null
-  shapeRef.current = null;
+  drawingRef.current = null;
   activeObjectRef.current = null;
-  selectedShapeRef.current = null;
-
-  // if canvas is not in drawing mode, set active element to default nav element after 700ms
-  if (!canvas.isDrawingMode) {
-    setTimeout(() => {
-      setActiveElement(defaultNavElement);
-    }, 700);
-  }
+  selectedShapeRef.current = defaultNavElement.value;
+  canvas.selection = true;
+  setActiveElement(defaultNavElement);
+  syncShapeInStorage(drawing.shape);
 };
 
 // update shape in storage when object is modified
@@ -207,11 +142,7 @@ export const handleCanvasObjectModified = ({
   const target = options.target;
   if (!target) return;
 
-  if (target?.type == "activeSelection") {
-    // fix this
-  } else {
-    syncShapeInStorage(target);
-  }
+  if (!(target instanceof ActiveSelection)) syncShapeInStorage(target);
 };
 
 // update shape in storage when path is created when in freeform mode
@@ -224,9 +155,7 @@ export const handlePathCreated = ({
   if (!path) return;
 
   // set unique id to path object
-  path.set({
-    objectId: uuid4(),
-  });
+  path.objectId = uuid4();
 
   // sync shape in storage
   syncShapeInStorage(path);
@@ -236,38 +165,18 @@ export const handlePathCreated = ({
 export const handleCanvasObjectMoving = ({
   options,
 }: {
-  options: fabric.IEvent;
+  options: CanvasEvents["object:moving"];
 }) => {
-  // get target object which is moving
-  const target = options.target as fabric.Object;
+  const { target } = options;
+  const canvas = target.canvas;
+  if (!canvas) return;
 
-  // target.canvas is the canvas on which the object is moving
-  const canvas = target.canvas as fabric.Canvas;
-
-  // set coordinates of target object
   target.setCoords();
-
-  // restrict object to canvas boundaries (horizontal)
-  if (target && target.left) {
-    target.left = Math.max(
-      0,
-      Math.min(
-        target.left,
-        (canvas.width || 0) - (target.getScaledWidth() || target.width || 0)
-      )
-    );
-  }
-
-  // restrict object to canvas boundaries (vertical)
-  if (target && target.top) {
-    target.top = Math.max(
-      0,
-      Math.min(
-        target.top,
-        (canvas.height || 0) - (target.getScaledHeight() || target.height || 0)
-      )
-    );
-  }
+  const bounds = target.getBoundingRect();
+  const left = Math.max(0, Math.min(bounds.left, canvas.width - bounds.width));
+  const top = Math.max(0, Math.min(bounds.top, canvas.height - bounds.height));
+  target.set({ left: target.left + left - bounds.left, top: target.top + top - bounds.top });
+  target.setCoords();
 };
 
 // set element attributes when element is selected
@@ -283,7 +192,8 @@ export const handleCanvasSelectionCreated = ({
   if (!options?.selected) return;
 
   // get the selected element
-  const selectedElement = options?.selected[0] as fabric.Object;
+  const [selectedElement] = options.selected;
+  const text = selectedElement instanceof IText ? selectedElement : null;
 
   // if only one element is selected, set element attributes
   if (selectedElement && options.selected.length === 1) {
@@ -300,13 +210,10 @@ export const handleCanvasSelectionCreated = ({
       width: scaledWidth?.toFixed(0).toString() || "",
       height: scaledHeight?.toFixed(0).toString() || "",
       fill: selectedElement?.fill?.toString() || "",
-      stroke: selectedElement?.stroke || "",
-      // @ts-ignore
-      fontSize: selectedElement?.fontSize || "",
-      // @ts-ignore
-      fontFamily: selectedElement?.fontFamily || "",
-      // @ts-ignore
-      fontWeight: selectedElement?.fontWeight || "",
+      stroke: typeof selectedElement.stroke === "string" ? selectedElement.stroke : "",
+      fontSize: text ? String(text.fontSize) : "",
+      fontFamily: text?.fontFamily || "",
+      fontWeight: text ? String(text.fontWeight) : "",
     });
   }
 };
@@ -334,55 +241,56 @@ export const handleCanvasObjectScaling = ({
   }));
 };
 
-// render canvas objects coming from storage on canvas
-export const renderCanvas = ({
+// Render each storage snapshot in its original stacking order.
+export const renderCanvas = async ({
   fabricRef,
   canvasObjects,
   activeObjectRef,
+  drawingRef,
+  signal,
 }: RenderCanvas) => {
-  // clear canvas
-  fabricRef.current?.clear();
+  const canvas = fabricRef.current;
+  if (!canvas) return;
 
-  // render all objects on canvas
-  Array.from(canvasObjects, ([objectId, objectData]) => {
-    /**
-     * enlivenObjects() is used to render objects on canvas.
-     * It takes two arguments:
-     * 1. objectData: object data to render on canvas
-     * 2. callback: callback function to execute after rendering objects
-     * on canvas
-     *
-     * enlivenObjects: http://fabricjs.com/docs/fabric.util.html#.enlivenObjectEnlivables
-     */
-    fabric.util.enlivenObjects(
-      [objectData],
-      (enlivenedObjects: fabric.Object[]) => {
-        enlivenedObjects.forEach((enlivenedObj) => {
-          // if element is active, keep it in active state so that it can be edited further
-          if (activeObjectRef.current?.objectId === objectId) {
-            fabricRef.current?.setActiveObject(enlivenedObj);
-          }
+  const shapes = Object.entries(canvasObjects)
+    .filter(([, shape]) => typeof shape.type === "string" && classRegistry.has(shape.type))
+    .map(([objectId, shape]) => ({ ...shape, objectId }));
 
-          // add object to canvas
-          fabricRef.current?.add(enlivenedObj);
-        });
+  try {
+    const objects = await util.enlivenObjects<FabricObject>(shapes, {
+      signal,
+      reviver: (shape, object) => {
+        if (object instanceof FabricObject) object.objectId = shape.objectId;
       },
-      /**
-       * specify namespace of the object for fabric to render it on canvas
-       * A namespace is a string that is used to identify the type of
-       * object.
-       *
-       * Fabric Namespace: http://fabricjs.com/docs/fabric.html
-       */
-      "fabric"
-    );
-  });
+    });
+    if (signal.aborted || fabricRef.current !== canvas) {
+      objects.forEach((object) => object.dispose());
+      return;
+    }
 
-  fabricRef.current?.renderAll();
+    // Keep the local preview while applying snapshots that contain a copy of it.
+    const drawing = drawingRef.current;
+    const preview = drawing?.hasPreview ? drawing.shape : null;
+    const storedObjects = objects.filter((object) => {
+      if (!preview || object.objectId !== preview.objectId) return true;
+      object.dispose();
+      return false;
+    });
+    const activeId = activeObjectRef.current?.objectId;
+    canvas.discardActiveObject();
+    canvas.remove(...canvas.getObjects().filter((object) => object !== preview));
+    canvas.insertAt(0, ...storedObjects);
+
+    const activeObject = storedObjects.find((object) => activeId && object.objectId === activeId);
+    if (activeObject) canvas.setActiveObject(activeObject);
+    canvas.requestRenderAll();
+  } catch (error) {
+    if (!signal.aborted) console.error("Could not render the board's shapes.", error);
+  }
 };
 
 // resize canvas dimensions on window resize
-export const handleResize = ({ canvas }: { canvas: fabric.Canvas | null }) => {
+export const handleResize = ({ canvas }: { canvas: Canvas | null }) => {
   const canvasElement = document.getElementById("canvas");
   if (!canvasElement) return;
 
@@ -399,8 +307,8 @@ export const handleCanvasZoom = ({
   options,
   canvas,
 }: {
-  options: fabric.IEvent & { e: WheelEvent };
-  canvas: fabric.Canvas;
+  options: CanvasEvents["mouse:wheel"];
+  canvas: Canvas;
 }) => {
   const delta = options.e?.deltaY;
   let zoom = canvas.getZoom();
@@ -414,8 +322,8 @@ export const handleCanvasZoom = ({
   zoom = Math.min(Math.max(minZoom, zoom + delta * zoomStep), maxZoom);
 
   // set zoom to canvas
-  // zoomToPoint: http://fabricjs.com/docs/fabric.Canvas.html#zoomToPoint
-  canvas.zoomToPoint({ x: options.e.offsetX, y: options.e.offsetY }, zoom);
+  // zoomToPoint: http://fabricjs.com/docs/Canvas.html#zoomToPoint
+  canvas.zoomToPoint(options.viewportPoint, zoom);
 
   options.e.preventDefault();
   options.e.stopPropagation();

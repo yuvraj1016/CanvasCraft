@@ -10,7 +10,7 @@ import {
 } from "react";
 import { Slot } from "@radix-ui/react-slot";
 import * as Portal from "@radix-ui/react-portal";
-import { ComposerSubmitComment } from "@liveblocks/react-comments/primitives";
+import { ComposerSubmitComment } from "@liveblocks/react-ui/primitives";
 
 import { useCreateThread } from "@/liveblocks.config";
 import { useMaxZIndex } from "@/lib/useMaxZIndex";
@@ -44,12 +44,10 @@ export const NewThread = ({ children }: Props) => {
   const [composerCoords, setComposerCoords] = useState<ComposerCoords>(null);
 
   // set state to track the last pointer event
-  const lastPointerEvent = useRef<PointerEvent>();
+  const lastPointerEvent = useRef<PointerEvent | undefined>(undefined);
 
   // set state to track if user is allowed to use the composer
   const [allowUseComposer, setAllowUseComposer] = useState(false);
-  const allowComposerRef = useRef(allowUseComposer);
-  allowComposerRef.current = allowUseComposer;
 
   useEffect(() => {
     // If composer is already placed, don't do anything
@@ -123,7 +121,7 @@ export const NewThread = ({ children }: Props) => {
 
     const handlePointerDown = (e: PointerEvent) => {
       // if composer is already placed, don't do anything
-      if (allowComposerRef.current) {
+      if (allowUseComposer) {
         return;
       }
 
@@ -154,7 +152,7 @@ export const NewThread = ({ children }: Props) => {
         handleContextMenu
       );
     };
-  }, [creatingCommentState]);
+  }, [allowUseComposer, creatingCommentState]);
 
   // On composer submit, create thread and reset state
   const handleComposerSubmit = useCallback(

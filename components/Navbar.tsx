@@ -12,7 +12,7 @@ import ActiveUsers from "./users/ActiveUsers";
 import { NewThread } from "./comments/NewThread";
 
 const Navbar = ({ activeElement, imageInputRef, handleImageUpload, handleActiveElement }: NavbarProps) => {
-  const isActive = (value: string | Array<ActiveElement>) =>
+  const isActive = (value: string | ActiveElement[]) =>
     (activeElement && activeElement.value === value) ||
     (Array.isArray(value) && value.some((val) => val?.value === activeElement?.value));
 
@@ -21,12 +21,12 @@ const Navbar = ({ activeElement, imageInputRef, handleImageUpload, handleActiveE
       <Image src="/assets/logo.png" alt="CanvasCraft" width={100} height={100} />
 
       <ul className="flex flex-row">
-        {navElements.map((item: ActiveElement | any) => (
+        {navElements.map((item) => (
           <li
             key={item.name}
             onClick={() => {
-              if (Array.isArray(item.value)) return;
-              handleActiveElement(item);
+              if (typeof item.value !== "string") return;
+              handleActiveElement({ ...item, value: item.value });
             }}
             className={`group px-2.5 py-5 flex justify-center items-center
             ${isActive(item.value) ? "bg-primary-green" : "hover:bg-primary-grey-200"}
@@ -35,7 +35,8 @@ const Navbar = ({ activeElement, imageInputRef, handleImageUpload, handleActiveE
             {/* If value is an array means it's a nav element with sub options i.e., dropdown */}
             {Array.isArray(item.value) ? (
               <ShapesMenu
-                item={item}
+                icon={item.icon}
+                items={item.value}
                 activeElement={activeElement}
                 imageInputRef={imageInputRef}
                 handleActiveElement={handleActiveElement}
