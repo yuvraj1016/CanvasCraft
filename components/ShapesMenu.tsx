@@ -4,60 +4,56 @@ import Image from "next/image";
 
 import { ShapesMenuProps } from "@/types/type";
 
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { Button } from "./ui/button";
 
 const ShapesMenu = ({
-  item,
+  icon,
+  items,
   activeElement,
   handleActiveElement,
   handleImageUpload,
   imageInputRef,
 }: ShapesMenuProps) => {
-  const isDropdownElem = item.value.some((elem) => elem?.value === activeElement.value);
+  const activeItem = items.find((item) => item.value === activeElement?.value);
 
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild className="no-ring">
-          <Button className="relative h-5 w-5 object-contain" onClick={() => handleActiveElement(item)}>
+          <Button className="relative h-5 w-5 object-contain" aria-label="Drawing tools">
             <Image
-              src={isDropdownElem ? activeElement.icon : item.icon}
-              alt={item.name}
+              src={activeItem?.icon ?? icon}
+              alt=""
               fill
-              className={isDropdownElem ? "invert" : ""}
+              className={activeItem ? "invert" : ""}
             />
           </Button>
         </DropdownMenuTrigger>
 
         <DropdownMenuContent className="mt-5 flex flex-col gap-y-1 border-none bg-primary-black py-4 text-white">
-          {item.value.map((elem) => (
-            <Button
-              key={elem?.name}
-              onClick={() => {
-                handleActiveElement(elem);
-              }}
-              className={`flex h-fit justify-between gap-10 rounded-none px-5 py-3 focus:border-none ${
-                activeElement.value === elem?.value ? "bg-primary-green" : "hover:bg-primary-grey-200"
+          {items.map((item) => (
+            <DropdownMenuItem
+              key={item.value}
+              onSelect={() => handleActiveElement(item)}
+              className={`gap-2 rounded-none px-5 py-3 focus:bg-primary-grey-200 focus:text-white ${
+                item === activeItem ? "bg-primary-green text-primary-black" : ""
               }`}
             >
-              <div className="group flex items-center gap-2">
-                <Image
-                  src={elem?.icon as string}
-                  alt={elem?.name as string}
-                  width={20}
-                  height={20}
-                  className={activeElement.value === elem?.value ? "invert" : ""}
-                />
-                <p
-                  className={`text-sm  ${
-                    activeElement.value === elem?.value ? "text-primary-black" : "text-white"
-                  }`}
-                >
-                  {elem?.name}
-                </p>
-              </div>
-            </Button>
+              <Image
+                src={item.icon}
+                alt=""
+                width={20}
+                height={20}
+                className={item === activeItem ? "invert" : ""}
+              />
+              {item.name}
+            </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>

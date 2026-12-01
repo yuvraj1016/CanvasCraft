@@ -1,41 +1,35 @@
 "use client";
 
 import { LiveMap } from "@liveblocks/client";
-import { ClientSideSuspense } from "@liveblocks/react";
+import { ClientSideSuspense, LiveblocksProvider } from "@liveblocks/react";
 
 import Loader from "@/components/Loader";
+import { CANVAS_ROOM_ID } from "@/constants";
 import { RoomProvider } from "@/liveblocks.config";
 
-const Room = ({ children }: { children: React.ReactNode }) => {
+type Props = {
+  children: React.ReactNode;
+  guestAuthEnabled: boolean;
+};
+
+const Room = ({ children, guestAuthEnabled }: Props) => {
+  const auth = guestAuthEnabled
+    ? { authEndpoint: "/api/liveblocks-auth" }
+    : { publicApiKey: process.env.NEXT_PUBLIC_LIVEBLOCKS_PUBLIC_KEY! };
+
   return (
-    <RoomProvider
-      id="fig-room"
-      /**
-       * initialPresence is used to initialize the presence of the current
-       * user in the room.
-       *
-       * initialPresence: https://liveblocks.io/docs/api-reference/liveblocks-react#RoomProvider
-       */
-      initialPresence={{ cursor: null, cursorColor: null, editingText: null }}
-      /**
-       * initialStorage is used to initialize the storage of the room.
-       *
-       * initialStorage: https://liveblocks.io/docs/api-reference/liveblocks-react#RoomProvider
-       */
-      initialStorage={{
-        /**
-         * We're using a LiveMap to store the canvas objects
-         *
-         * LiveMap: https://liveblocks.io/docs/api-reference/liveblocks-client#LiveMap
-         */
-        canvasObjects: new LiveMap(),
-      }}
-    >
-      <ClientSideSuspense fallback={<Loader />}>
-        {() => children}
-      </ClientSideSuspense>
-    </RoomProvider>
+    <LiveblocksProvider {...auth} throttle={16}>
+      <RoomProvider
+        id={CANVAS_ROOM_ID}
+        initialPresence={{ cursor: null, message: null }}
+        initialStorage={{ canvasObjects: new LiveMap(), removedCommentIds: new LiveMap() }}
+      >
+        <ClientSideSuspense fallback={<Loader />}>
+          {() => children}
+        </ClientSideSuspense>
+      </RoomProvider>
+    </LiveblocksProvider>
   );
-}
+};
 
 export default Room;

@@ -1,3 +1,4 @@
+import type { Canvas } from "fabric";
 import React, { useMemo, useRef } from "react";
 
 import { RightSidebarProps } from "@/types/type";
@@ -25,7 +26,7 @@ const RightSidebar = ({
     setElementAttributes((prev) => ({ ...prev, [property]: value }));
 
     modifyShape({
-      canvas: fabricRef.current as fabric.Canvas,
+      canvas: fabricRef.current as Canvas,
       property,
       value,
       activeObjectRef,
