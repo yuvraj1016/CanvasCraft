@@ -1,4 +1,10 @@
+import { extraShapes } from "./extra-shapes";
+
 export const CANVAS_ROOM_ID = "fig-room";
+
+export function isBoardId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+}
 
 export const COLORS = ["#DC2626", "#D97706", "#059669", "#7C3AED", "#DB2777"];
 
@@ -23,6 +29,7 @@ export const shapeElements = [
     name: "Line",
     value: "line",
   },
+  ...extraShapes,
   {
     icon: "/assets/image.svg",
     name: "Image",

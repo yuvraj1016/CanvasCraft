@@ -1,10 +1,11 @@
 "use client";
 
+import Loader from "@/components/Loader";
 import type { JsonObject } from "@liveblocks/client";
-import { IText, type Canvas, type FabricObject } from "fabric";
+import { ActiveSelection, IText, type Canvas, type FabricObject } from "fabric";
 import { useEffect, useRef, useState } from "react";
 
-import { useMutation, useRedo, useStorage, useUndo } from "@/liveblocks.config";
+import { useHistory, useMutation, useRedo, useStorage, useUndo } from "@/liveblocks.config";
 import {
   handleCanvasMouseMove,
   handleCanvasMouseDown,
@@ -17,8 +18,13 @@ import {
   handlePathCreated,
   handleResize,
   initializeFabric,
+  fitBoard,
+  snapCoordinate,
+  snapPoint,
+  zoomBoard,
   renderCanvas,
 } from "@/lib/canvas";
+import { orderedLayers, type LayerSettings } from "@/lib/board-layers";
 import { handleDelete, handleKeyDown } from "@/lib/key-events";
 import { LeftSidebar, Live, Navbar, RightSidebar } from "@/components/index";
 import { handleImageUpload } from "@/lib/shapes";
@@ -33,6 +39,13 @@ const Home = () => {
    * useUndo: https://liveblocks.io/docs/api-reference/liveblocks-react#useUndo
    * useRedo: https://liveblocks.io/docs/api-reference/liveblocks-react#useRedo
    */
+  const snapGrid = useRef(false);
+  const [snapEnabled, setSnapEnabled] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [showGrid, setShowGrid] = useState(false);
+  const [boardReady, setBoardReady] = useState(false);
+  const history = useHistory();
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const undo = useUndo();
   const redo = useRedo();
 
@@ -46,6 +59,24 @@ const Home = () => {
    * Over here, we are storing the canvas objects in the key-value store.
    */
   const canvasObjects = useStorage((root) => root.canvasObjects);
+  const layers = useStorage((root) => root.layers);
+  const updateLayer = useMutation(({ storage }, id: string, patch: LayerSettings) => {
+    if (!storage.get("canvasObjects").has(id)) return;
+    const settings = storage.get("layers");
+    settings.set(id, { ...settings.get(id), ...patch });
+  }, []);
+  const moveLayer = useMutation(({ storage }, id: string, direction: number) => {
+    const settings = storage.get("layers");
+    const ids = orderedLayers(storage.get("canvasObjects").toJSON(), settings.toJSON()).map(([key]) => key);
+    const index = ids.indexOf(id);
+    const next = index + direction;
+    if (index < 0 || next < 0 || next >= ids.length) return;
+    [ids[index], ids[next]] = [ids[next], ids[index]];
+    ids.forEach((key, order) => {
+      const current = settings.get(key);
+      if (current?.order !== order) settings.set(key, { ...current, order });
+    });
+  }, []);
 
   /**
    * canvasRef is a reference to the canvas element that we'll use to initialize
@@ -143,6 +174,7 @@ const Home = () => {
      */
     const canvasObjects = storage.get("canvasObjects");
     canvasObjects.delete(shapeId);
+    storage.get("layers").delete(shapeId);
   }, []);
 
   /**
@@ -164,6 +196,7 @@ const Home = () => {
     // delete all the shapes from the store
     for (const [key, value] of canvasObjects.entries()) {
       canvasObjects.delete(key);
+      storage.get("layers").delete(key);
     }
 
     // return true if the store is empty
@@ -179,6 +212,19 @@ const Home = () => {
    * editing, deleting etc.
    */
   const syncShapeInStorage = useMutation(({ storage }, object: FabricObject) => {
+    if (object instanceof ActiveSelection && object.canvas) {
+      const members = new Map(object.getObjects().map((member) => [member.objectId, member]));
+      // Fabric's canvas serializer applies the active selection's transform to its children.
+      const shapes = object.canvas.toObject(["objectId"]).objects;
+      for (const shape of shapes) {
+        const member = members.get(shape.objectId);
+        if (member && member.objectId) {
+          shape.type = member instanceof IText ? "i-text" : member.type;
+          storage.get("canvasObjects").set(member.objectId, shape);
+        }
+      }
+      return;
+    }
     const { objectId } = object;
     if (!objectId) return;
 
@@ -206,6 +252,8 @@ const Home = () => {
       value === "reset" || value === "delete" || value === "image" || value === "comments";
     const nextTool = isAction || !element ? defaultNavElement : element;
 
+    if (value === "reset" && !window.confirm("Clear all shapes on this board for everyone?")) return;
+    if (drawingRef.current) history.resume();
     drawingRef.current = null;
     selectedShapeRef.current = nextTool.value;
     setActiveElement(nextTool);
@@ -247,11 +295,12 @@ const Home = () => {
      */
     canvas.on("mouse:down", (options) => {
       handleCanvasMouseDown({
-        options,
+        options: snapGrid.current ? { ...options, scenePoint: snapPoint(options.scenePoint) } : options,
         canvas,
         selectedShapeRef,
         drawingRef,
       });
+      if (drawingRef.current) history.pause();
     });
 
     /**
@@ -263,7 +312,7 @@ const Home = () => {
      */
     canvas.on("mouse:move", (options) => {
       handleCanvasMouseMove({
-        options,
+        options: snapGrid.current ? { ...options, scenePoint: snapPoint(options.scenePoint) } : options,
         canvas,
         drawingRef,
         syncShapeInStorage,
@@ -278,8 +327,9 @@ const Home = () => {
      * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas.on("mouse:up", (options) => {
+      const wasDrawing = Boolean(drawingRef.current);
       handleCanvasMouseUp({
-        options,
+        options: snapGrid.current ? { ...options, scenePoint: snapPoint(options.scenePoint) } : options,
         canvas,
         drawingRef,
         activeObjectRef,
@@ -287,6 +337,7 @@ const Home = () => {
         syncShapeInStorage,
         setActiveElement,
       });
+      if (wasDrawing && !drawingRef.current) history.resume();
     });
 
     /**
@@ -328,6 +379,10 @@ const Home = () => {
      * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas?.on("object:moving", (options) => {
+      if (snapGrid.current) {
+        const { target } = options;
+        target.set({ left: snapCoordinate(target.left), top: snapCoordinate(target.top) });
+      }
       handleCanvasObjectMoving({
         options,
       });
@@ -340,13 +395,15 @@ const Home = () => {
      * Event inspector: http://fabricjs.com/events
      * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
-    canvas.on("selection:created", (options) => {
-      handleCanvasSelectionCreated({
-        options,
-        isEditingRef,
-        setElementAttributes,
-      });
-    });
+    const updateSelection = () => {
+      const selected = canvas.getActiveObjects();
+      setSelectedIds(selected.flatMap((object) => object.objectId ? [object.objectId] : []));
+      activeObjectRef.current = selected.length === 1 ? selected[0] : null;
+      handleCanvasSelectionCreated({ selected, isEditingRef, setElementAttributes });
+    };
+    canvas.on("selection:created", updateSelection);
+    canvas.on("selection:updated", updateSelection);
+    canvas.on("selection:cleared", updateSelection);
 
     /**
      * listen to the scaling event on the canvas which is fired when the
@@ -370,10 +427,7 @@ const Home = () => {
      * Event list: http://fabricjs.com/docs/Canvas.html#fire
      */
     canvas.on("mouse:wheel", (options) => {
-      handleCanvasZoom({
-        options,
-        canvas,
-      });
+      setZoom(handleCanvasZoom({ options, canvas }));
     });
 
     const onResize = () => handleResize({ canvas });
@@ -387,17 +441,29 @@ const Home = () => {
         deleteShapeFromStorage,
       });
 
-    window.addEventListener("resize", onResize);
+    const endInterruptedDrawing = () => {
+      if (!drawingRef.current) return;
+      drawingRef.current = null;
+      history.resume();
+    };
+    window.addEventListener("blur", endInterruptedDrawing);
+    window.addEventListener("pointercancel", endInterruptedDrawing);
+    const observer = new ResizeObserver(onResize);
+    const board = canvas.wrapperEl.parentElement;
+    if (board) observer.observe(board);
     window.addEventListener("keydown", onKeyDown);
 
     return () => {
-      window.removeEventListener("resize", onResize);
+      endInterruptedDrawing();
+      window.removeEventListener("blur", endInterruptedDrawing);
+      window.removeEventListener("pointercancel", endInterruptedDrawing);
+      observer.disconnect();
       window.removeEventListener("keydown", onKeyDown);
       drawingRef.current = null;
       fabricRef.current = null;
       void canvas.dispose();
     };
-  }, [deleteShapeFromStorage, redo, syncShapeInStorage, undo]);
+  }, [deleteShapeFromStorage, history, redo, syncShapeInStorage, undo]);
 
   // render the canvas when the canvasObjects from live storage changes
   useEffect(() => {
@@ -405,16 +471,35 @@ const Home = () => {
     void renderCanvas({
       fabricRef,
       canvasObjects,
+      layers,
       activeObjectRef,
       drawingRef,
       signal: controller.signal,
+    }).then(() => {
+      if (!controller.signal.aborted) setBoardReady(true);
     });
     return () => controller.abort();
-  }, [canvasObjects]);
+  }, [canvasObjects, layers]);
 
   return (
-    <main className='h-screen overflow-hidden'>
+    <main className='flex h-dvh flex-col overflow-hidden'>
+      {!boardReady && <div className="fixed inset-0 z-50"><Loader /></div>}
       <Navbar
+        zoom={zoom}
+        onZoom={(factor) => {
+          const canvas = fabricRef.current;
+          if (canvas) setZoom(zoomBoard(canvas, canvas.getZoom() * factor));
+        }}
+        onFit={() => {
+          if (fabricRef.current) setZoom(fitBoard(fabricRef.current));
+        }}
+        snapEnabled={snapEnabled}
+        onToggleSnap={() => {
+          snapGrid.current = !snapGrid.current;
+          setSnapEnabled(snapGrid.current);
+        }}
+        showGrid={showGrid}
+        onToggleGrid={() => setShowGrid((visible) => !visible)}
         imageInputRef={imageInputRef}
         activeElement={activeElement}
         handleImageUpload={(event) => {
@@ -428,10 +513,25 @@ const Home = () => {
         handleActiveElement={handleActiveElement}
       />
 
-      <section className='flex h-full flex-row'>
-        <LeftSidebar allShapes={Object.entries(canvasObjects)} />
+      <section className='relative flex min-h-0 flex-1'>
+        <LeftSidebar
+          allShapes={orderedLayers(canvasObjects, layers).reverse()}
+          settings={layers}
+          onUpdate={updateLayer}
+          onMove={moveLayer}
+          selectedIds={selectedIds}
+          onSelect={(id) => {
+            const canvas = fabricRef.current;
+            const object = canvas?.getObjects().find((item) => item.objectId === id);
+            if (!canvas || !object?.selectable) return;
+            handleActiveElement(defaultNavElement);
+            isEditingRef.current = false;
+            canvas.setActiveObject(object);
+            canvas.requestRenderAll();
+          }}
+        />
 
-        <Live canvasRef={canvasRef} undo={undo} redo={redo} />
+        <Live showGrid={showGrid} canvasRef={canvasRef} undo={undo} redo={redo} />
 
         <RightSidebar
           elementAttributes={elementAttributes}

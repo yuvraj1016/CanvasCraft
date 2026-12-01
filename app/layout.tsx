@@ -3,7 +3,6 @@ import { Work_Sans } from "next/font/google";
 import "./globals.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-import Room from "./Room";
 
 export const metadata = {
   title: "CanvasCraft",
@@ -18,11 +17,17 @@ const workSans = Work_Sans({
 });
 
 const RootLayout = ({ children }: { children: React.ReactNode }) => (
-  <html lang='en'>
+  <html lang="en" suppressHydrationWarning>
+    <head>
+      <script dangerouslySetInnerHTML={{ __html: `
+        try {
+          const theme = localStorage.getItem("canvascraft-theme");
+          if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+        } catch {}
+      ` }} />
+    </head>
     <body className={`${workSans.className} bg-primary-grey-200`}>
-      <Room guestAuthEnabled={Boolean(process.env.LIVEBLOCKS_SECRET_KEY)}>
-        <TooltipProvider>{children}</TooltipProvider>
-      </Room>
+      <TooltipProvider>{children}</TooltipProvider>
     </body>
   </html>
 );

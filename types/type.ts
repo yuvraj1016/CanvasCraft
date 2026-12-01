@@ -148,7 +148,7 @@ export type CanvasPathCreated = {
 };
 
 export type CanvasSelectionCreated = {
-  options: CanvasEvents["selection:created"];
+  selected: FabricObject[];
   isEditingRef: React.MutableRefObject<boolean>;
   setElementAttributes: React.Dispatch<React.SetStateAction<Attributes>>;
 };
@@ -159,6 +159,7 @@ export type CanvasObjectScaling = {
 };
 
 export type RenderCanvas = {
+  layers: Readonly<Record<string, import("@/lib/board-layers").LayerSettings>>;
   fabricRef: React.MutableRefObject<Canvas | null>;
   canvasObjects: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   activeObjectRef: React.RefObject<FabricObject | null>;

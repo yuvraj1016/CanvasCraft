@@ -15,11 +15,11 @@ type Props = {
 
 const Dimensions = ({ width, height, isEditingRef, handleInputChange }: Props) => (
   <section className='flex flex-col border-b border-primary-grey-200'>
-    <div className='flex flex-col gap-4 px-6 py-3'>
+    <div className='grid grid-cols-2 gap-2 px-3 py-3'>
       {dimensionsOptions.map((item) => (
         <div
           key={item.label}
-          className='flex flex-1 items-center gap-3 rounded-sm'
+          className='flex min-w-0 items-center gap-2 rounded-md border border-[var(--border)] px-2'
         >
           <Label htmlFor={item.property} className='text-[10px] font-bold'>
             {item.label}
@@ -32,7 +32,7 @@ const Dimensions = ({ width, height, isEditingRef, handleInputChange }: Props) =
             className='input-ring'
             min={10}
             onChange={(e) => handleInputChange(item.property, e.target.value)}
-            onBlur={(e) => {
+            onBlur={() => {
               isEditingRef.current = false
             }}
           />

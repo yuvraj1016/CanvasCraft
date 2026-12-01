@@ -1,6 +1,7 @@
-import { ActiveSelection, Circle, FabricImage, IText, Line, Rect, Triangle, type FabricObject } from "fabric";
+import { ActiveSelection, Circle, FabricImage, IText, Line, Path, Rect, Triangle, type FabricObject } from "fabric";
 import { v4 as uuidv4 } from "uuid";
 
+import { extraShapes } from "@/constants/extra-shapes";
 import type { ElementDirection, ImageUpload, ModifyShape } from "@/types/type";
 
 type ShapePoint = { x: number; y: number };
@@ -80,8 +81,21 @@ export const createSpecificShape = (
     case "text":
       return createText(pointer, "Tap to Type");
 
-    default:
-      return null;
+    default: {
+      const shape = extraShapes.find(({ value }) => value === shapeType);
+      if (!shape) return null;
+
+      return identifyShape(new Path(shape.path, {
+        ...topLeftOrigin,
+        left: pointer.x,
+        top: pointer.y,
+        fill: "#aabbcc",
+        stroke: "#344552",
+        strokeWidth: 3,
+        strokeUniform: true,
+        strokeLineJoin: "round",
+      }));
+    }
   }
 };
 
@@ -134,7 +148,11 @@ export const modifyShape = ({
   if (!selectedElement || selectedElement instanceof ActiveSelection) return;
 
   // if  property is width or height, set the scale of the selected element
-  if (property === "width") {
+  if (selectedElement instanceof Path && (property === "width" || property === "height")) {
+    const dimension = Number(value);
+    if (!Number.isFinite(dimension) || dimension <= 0 || !selectedElement[property]) return;
+    selectedElement.set(property === "width" ? "scaleX" : "scaleY", dimension / selectedElement[property]);
+  } else if (property === "width") {
     selectedElement.set("scaleX", 1);
     selectedElement.set("width", value);  
   } else if (property === "height") {

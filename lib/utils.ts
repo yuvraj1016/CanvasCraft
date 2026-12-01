@@ -98,24 +98,33 @@ export const getShapeInfo = (shapeType: string) => {
   }
 };
 
-export const exportToPdf = () => {
-  const canvas = document.querySelector("canvas");
+export const exportToPdf = async () => {
+  const canvas = document.querySelector<HTMLCanvasElement>("#canvas canvas.lower-canvas");
 
-  if (!canvas) return;
+  if (!canvas?.width || !canvas.height) return;
 
-  // use jspdf
+  const { width, height } = canvas;
+  const board = canvas.toDataURL();
+  const logo = new window.Image();
+  logo.src = "/icon.svg";
+  await logo.decode();
+
+  const raster = document.createElement("canvas");
+  raster.width = raster.height = 128;
+  const context = raster.getContext("2d");
+  if (!context) throw new Error("Could not render the PDF logo.");
+  context.drawImage(logo, 0, 0, raster.width, raster.height);
+
+  const logoSize = Math.min(32, width / 3);
+  const padding = 10;
+  const pageHeight = height + logoSize + padding * 2;
   const doc = new jsPDF({
-    orientation: "landscape",
+    orientation: width >= pageHeight ? "landscape" : "portrait",
     unit: "px",
-    format: [canvas.width, canvas.height],
+    format: [width, pageHeight],
   });
 
-  // get the canvas data url
-  const data = canvas.toDataURL();
-
-  // add the image to the pdf
-  doc.addImage(data, "PNG", 0, 0, canvas.width, canvas.height);
-
-  // download the pdf
+  doc.addImage(board, "PNG", 0, 0, width, height);
+  doc.addImage(raster.toDataURL(), "PNG", width - logoSize - padding, height + padding, logoSize, logoSize);
   doc.save("canvas.pdf");
 };
