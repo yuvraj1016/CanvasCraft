@@ -1,12 +1,33 @@
-"use client";
+import { notFound } from "next/navigation";
 
-import dynamic from "next/dynamic";
+import { auth, signIn } from "@/auth";
+import { CANVAS_ROOM_ID, isBoardId } from "@/constants";
+import SignInScreen from "@/components/SignInScreen";
+import Editor from "./Editor";
+import Room from "./Room";
 
-/**
- * disable ssr to avoid pre-rendering issues of Next.js
- *
- * we're doing this because we're using a canvas element that can't be pre-rendered by Next.js on the server
- */
-const App = dynamic(() => import("./App"), { ssr: false });
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ board?: string | string[] }>;
+}) {
+  const { board } = await searchParams;
+  if (board !== undefined && !isBoardId(board)) notFound();
+  const session = await auth();
+  if (!session?.user?.id) {
+    const redirectTo = board ? `/?board=${board}` : "/";
+    return (
+      <SignInScreen action={async () => {
+        "use server";
+        await signIn("google", { redirectTo });
+      }} />
+    );
+  }
 
-export default App;
+  const roomId = board ? `board-${board}` : CANVAS_ROOM_ID;
+  return (
+    <Room key={roomId} roomId={roomId}>
+      <Editor />
+    </Room>
+  );
+}

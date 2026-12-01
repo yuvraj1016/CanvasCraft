@@ -11,6 +11,7 @@ import { PinnedThread } from "./PinnedThread";
 type OverlayThreadProps = {
   thread: ThreadData<ThreadMetadata>;
   maxZIndex: number;
+  authorId?: string;
 };
 
 export const CommentsOverlay = () => {
@@ -52,19 +53,20 @@ export const CommentsOverlay = () => {
         .filter((thread) => !thread.metadata.resolved)
         .map((thread) => ({
           ...thread,
+          authorId: thread.comments[0]?.userId,
           comments: thread.comments.filter(
             (comment) => comment.body && !removedCommentIds[comment.id]
           ),
         }))
         .filter((thread) => thread.comments.length > 0)
         .map((thread) => (
-          <OverlayThread key={thread.id} thread={thread} maxZIndex={maxZIndex} />
+          <OverlayThread key={thread.id} thread={thread} authorId={thread.authorId} maxZIndex={maxZIndex} />
         ))}
     </div>
   );
 };
 
-const OverlayThread = ({ thread, maxZIndex }: OverlayThreadProps) => {
+const OverlayThread = ({ thread, maxZIndex, authorId }: OverlayThreadProps) => {
   /**
    * We're using the useEditThreadMetadata hook to edit the metadata
    * of a thread.
@@ -101,7 +103,7 @@ const OverlayThread = ({ thread, maxZIndex }: OverlayThreadProps) => {
       }}
     >
       {/* render the thread */}
-      <PinnedThread thread={thread} onFocus={handleIncreaseZIndex} />
+      <PinnedThread thread={thread} authorId={authorId} onFocus={handleIncreaseZIndex} />
     </div>
   );
 };

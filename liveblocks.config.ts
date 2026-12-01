@@ -1,5 +1,6 @@
-import type { JsonObject, LiveMap } from "@liveblocks/client";
+import type { JsonObject, LiveMap, LiveObject } from "@liveblocks/client";
 
+import type { LayerSettings } from "@/lib/board-layers";
 import type { ReactionEvent } from "@/types/type";
 
 export type Presence = {
@@ -8,12 +9,17 @@ export type Presence = {
 };
 
 type Storage = {
+  boardDetails: LiveObject<{ name: string }>;
+  layers: LiveMap<string, LayerSettings>;
+  profiles: LiveMap<string, { name: string; avatar?: string }>;
   removedCommentIds: LiveMap<string, true>;
   canvasObjects: LiveMap<string, JsonObject>;
 };
 
 export type ThreadMetadata = {
   resolved: boolean;
+  authorName?: string;
+  authorAvatar?: string;
   zIndex: number;
   time?: number;
   x: number;
@@ -39,6 +45,9 @@ export {
   useStorage,
   useUndo,
   useRedo,
+  useHistory,
+  useCanUndo,
+  useCanRedo,
   useMutation,
   useThreads,
   useCreateThread,

@@ -12,7 +12,7 @@ import { Slot } from "@radix-ui/react-slot";
 import * as Portal from "@radix-ui/react-portal";
 import { ComposerSubmitComment } from "@liveblocks/react-ui/primitives";
 
-import { useCreateThread } from "@/liveblocks.config";
+import { useCreateThread, useSelf } from "@/liveblocks.config";
 import { useMaxZIndex } from "@/lib/useMaxZIndex";
 
 import PinnedComposer from "./PinnedComposer";
@@ -36,6 +36,7 @@ export const NewThread = ({ children }: Props) => {
    * useCreateThread: https://liveblocks.io/docs/api-reference/liveblocks-react#useCreateThread
    */
   const createThread = useCreateThread();
+  const author = useSelf((self) => self.info);
 
   // get the max z-index of a thread
   const maxZIndex = useMaxZIndex();
@@ -57,7 +58,7 @@ export const NewThread = ({ children }: Props) => {
 
     // Place a composer on the screen
     const newComment = (e: MouseEvent) => {
-      e.preventDefault();
+      if (creatingCommentState === "placing" && !(e.target instanceof Element && e.target.closest("#canvas"))) return;
 
       // If already placed, click outside to close composer
       if (creatingCommentState === "placed") {
@@ -180,6 +181,8 @@ export const NewThread = ({ children }: Props) => {
           x,
           y,
           resolved: false,
+          ...(author?.name ? { authorName: author.name } : {}),
+          ...(author?.avatar ? { authorAvatar: author.avatar } : {}),
           zIndex: maxZIndex + 1,
         },
       });
@@ -188,7 +191,7 @@ export const NewThread = ({ children }: Props) => {
       setCreatingCommentState("complete");
       setAllowUseComposer(false);
     },
-    [createThread, composerCoords, maxZIndex]
+    [author, createThread, composerCoords, maxZIndex]
   );
 
   return (

@@ -84,6 +84,8 @@ export const handleKeyDown = ({
   syncShapeInStorage: (shape: FabricObject) => void;
   deleteShapeFromStorage: (id: string) => void;
 }) => {
+  if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input, textarea, select"))) return;
+
   // Check if the key pressed is ctrl/cmd + c (copy)
   if ((e?.ctrlKey || e?.metaKey) && e.keyCode === 67) {
     handleCopy(canvas);
@@ -107,11 +109,14 @@ export const handleKeyDown = ({
 
   // check if the key pressed is ctrl/cmd + z (undo)
   if ((e?.ctrlKey || e?.metaKey) && e.keyCode === 90) {
-    undo();
+    e.preventDefault();
+    if (e.shiftKey) redo();
+    else undo();
   }
 
   // check if the key pressed is ctrl/cmd + y (redo)
   if ((e?.ctrlKey || e?.metaKey) && e.keyCode === 89) {
+    e.preventDefault();
     redo();
   }
 

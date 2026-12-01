@@ -12,12 +12,13 @@ import { CursorChat, FlyingReaction, LiveCursors, ReactionSelector } from "./ind
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "./ui/context-menu";
 
 type Props = {
+  showGrid: boolean;
   canvasRef: React.MutableRefObject<HTMLCanvasElement | null>;
   undo: () => void;
   redo: () => void;
 };
 
-const Live = ({ canvasRef, undo, redo }: Props) => {
+const Live = ({ canvasRef, undo, redo, showGrid }: Props) => {
   /**
    * useOthers returns the list of other users in the room.
    *
@@ -225,6 +226,7 @@ const Live = ({ canvasRef, undo, redo }: Props) => {
       <ContextMenuTrigger
         className="relative flex h-full w-full flex-1 items-center justify-center"
         id="canvas"
+        data-grid={showGrid ? "visible" : undefined}
         style={{
           cursor: cursorState.mode === CursorMode.Chat ? "none" : "auto",
         }}

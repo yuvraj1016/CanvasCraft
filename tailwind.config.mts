@@ -21,12 +21,12 @@ const config = {
     extend: {
       colors: {
         primary: {
-          black: "#14181F",
+          black: "var(--panel)",
           green: "#56FFA6",
           grey: {
-            100: "#2B303B",
-            200: "#202731",
-            300: "#C4D3ED",
+            100: "var(--border)",
+            200: "var(--board)",
+            300: "var(--muted)",
           },
         },
       },

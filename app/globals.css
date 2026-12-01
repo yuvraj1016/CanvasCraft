@@ -3,11 +3,42 @@
 
 @config "../tailwind.config.mts";
 
-* {
-  font-family:
-    work sans,
-    sans-serif;
+:root {
+  color-scheme: light dark;
+  --panel: light-dark(#f6f9f7, #14181f);
+  --board: light-dark(#e8efeb, #202731);
+  --border: light-dark(#ccd9d2, #414b49);
+  --muted: light-dark(#4b6056, #c4d3ed);
+  --chrome: light-dark(#fbfdfb, #192122);
+  --ink: light-dark(#172a21, #eef5ef);
+  --hover: light-dark(#e1ebe5, #2a3530);
+  --entry: light-dark(#f4f9f6, #101414);
+  --grid-line: light-dark(#1c523328, #ffffff1a);
 }
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+body { color: var(--ink); }
+.theme-switcher { background-color: var(--chrome); }
+
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+.board-action {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--ink);
+}
+.board-action:hover { background: var(--hover); }
+.board-action-primary { background: #85f4b3; border-color: transparent; color: #102117; }
+.board-action-primary:hover { background: #adffcb; }
+.board-action:focus-visible, nav button:focus-visible { outline: 2px solid #85f4b3; outline-offset: 2px; }
 
 @layer utilities {
   .no-ring {
@@ -19,10 +50,33 @@
   }
 
   .right-menu-content {
-    @apply flex! w-80! flex-col! gap-y-1! border-none! bg-primary-black! py-4! text-white!;
+    @apply flex! w-80! flex-col! gap-y-1! border-none! bg-primary-black! py-4! text-[var(--ink)]!;
   }
 
   .right-menu-item {
     @apply flex! justify-between! px-3! py-2! hover:bg-primary-grey-200!;
   }
+}
+
+#canvas[data-grid="visible"] {
+  background-image: linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: var(--board-grid-size, 24px) var(--board-grid-size, 24px);
+  background-position: var(--board-grid-offset, 0 0);
+}
+
+:root[data-theme="light"] :is(nav, [role="menu"], section button) img[src*="/assets/"] {
+  filter: brightness(.36);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) :is(nav, [role="menu"], section button) img[src*="/assets/"] {
+    filter: brightness(.36);
+  }
+}
+
+nav [class*="bg-primary-green"] img[src*="/assets/"],
+[role="menuitem"][class*="bg-primary-green"] img[src*="/assets/"],
+section button[aria-pressed="true"] img[src*="/assets/"] {
+  filter: brightness(.25);
 }
